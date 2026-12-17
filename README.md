@@ -1,6 +1,6 @@
-# Agentic Commerce Privacy Lab — Consumer Walkthrough
+# Coffee Concierge — Agentic Commerce Privacy Lab
 
-A five-step, chat-style Streamlit shopping walkthrough for **Privacy-Constrained Optimal Negotiation and Settlement Against Adaptive Seller Coalitions in Agentic Commerce**.
+A conversational Streamlit shopping assistant with a live side research monitor for **Privacy-Constrained Optimal Negotiation and Settlement Against Adaptive Seller Coalitions in Agentic Commerce**.
 
 This is an educational simulation, not completed research or a live purchasing system. It uses the four-seller, three-month, two-valuation **receipt-only** illustration in the proposal. No API keys, account credentials, real transactions, databases, or external LLM services are required.
 
@@ -33,15 +33,17 @@ Official reference: https://docs.streamlit.io/deploy/streamlit-community-cloud/d
 
 ## Demonstrate the research in three minutes
 
-Start with **₹600 private valuation, δ=60%, coalition A + B, sample seed 5** in the sidebar. Click the navigation buttons to lead your guide through the experience.
+Choose **Privacy-aware (proposed)** or **Ordinary (lowest price)** at the top of the page. Use the collapsible settings sidebar for valuation, the privacy bound, coalition observer and sample seed. Default: ₹600 private valuation, δ=60%, coalition A + B, seed 5.
 
-1. **Tell your shopping agent:** The consumer requests identical coffee each month and gives a private willingness to pay and a separate ₹580 payment cap. Distinguish private information from what the sellers see.
-2. **Let the agent shop:** Switch between Month 1, 2 and 3. Compare the four offers, choose the cheapest, check the payment limits, and show the simulated order history.
-3. **Discover the privacy problem:** Inspect the two cooperating sellers' pooled receipts. The ordinary cheapest plan reveals the high valuation in this special two-valuation receipt-only model. Show the hypothetical +₹20 adaptive quote after a previous coalition receipt.
-4. **Try the research solution:** See ordinary purchasing alongside a sampled privacy-aware plan. The actual LP solves all 64 sequences, checks all seller pairs, samples a plan, and enforces payment limits. At δ=60%, expected payment is ₹1,665, surplus ₹135, and privacy costs ₹90 compared with always buying from the cheapest seller. Change the leakage slider, coalition or seed to explore.
-5. **Run the experiments:** E1 measures the receipt-only disclosure illustration. E2 compares uniform independent and coordinated choices (87.5% vs 50% worst-case TV at identical expected payment). E3 shows the privacy–surplus frontier, optimiser and pairwise checks. E4 tests the frozen policy under a parameterised adaptive price rule; privacy and eligible completion are checked separately.
+1. Type **“Find coffee under ₹580”** in the chat (or click Search coffee). Four sellers offer the same packet; the agent highlights its selected offer and explains it.
+2. Click **Buy suggested coffee** or type “Confirm order”. This executes the next order in the fixed simulated plan only. Repeat with **Find next offer** for months 2 and 3. Ask “Show my order history” to see the receipts.
+3. Switch the shopping agent and repeat the journey. **Compare ordinary vs privacy-aware agents** shows the policy-level comparison in the chat.
+4. On the right, the **Live** tab explains the research problem and solution, shows the selected coalition's observed receipts so far, and compares expected results against baselines. The leakage metric is exact worst-case TV over all six pairs, not determined by one user's sample.
+5. Use **E1** for receipt history distributions, **E2** for correlated vs independent seller selection, **E3** for the privacy–surplus frontier and LP checks, and **E4** for a deterministic adaptive repricing stress test.
 
-The chats are scripted descriptions of the simulated market and not live language model calls. All economic expectations refer to the high-valued buyer, conditional on valuation ₹600. The low-valued buyer has no eligible orders in this illustration; the full research reference market is a separate three-seller negotiation model.
+At δ=60%, expected high-type payment is ₹1,665, surplus ₹135 and privacy costs ₹90 relative to always buying from the cheapest seller. The side research metrics are expectations over policy distributions, separate from the sampled consumer's actual receipts. Change the privacy bound and sample seed to explore.
+
+The chat uses scripted intent matching (not a live LLM or internet retail search); the supported market is the same coffee product. Exact purchase commands and the confirmation button simulate only the next suggested order. Arbitrary free-form requests cannot expand authorised payments. A smaller requested budget is refused when incompatible with the current model settings. Changing mode, private valuation, privacy bound or seed resets the shopping session; changing the observer coalition or the separate E4 stress slider does not change the live shopping plan. All economic expectations refer to the high-valued buyer, conditional on valuation ₹600. The low-valued buyer has no eligible orders in this illustration; the full research reference market is a separate three-seller negotiation model.
 
 ## Scientific scope
 

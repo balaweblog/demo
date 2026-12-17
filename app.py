@@ -1,376 +1,346 @@
-"""A guided, simulated consumer shopping journey with research evidence."""
+"""Conversational coffee concierge and reproducible research monitor."""
+import re
 import pandas as pd
 import streamlit as st
-from market import (SELLERS, PAIRINGS, PRICES, CAP, MONTHS, SEQUENCES,
-                    baseline_policies, solve_policy, evaluate, simulate,
-                    pair_tv, sample_sequence, describe_policy, base_price,
-                    history_distribution)
+from market import (SELLERS, PAIRINGS, CAP, MONTHS, base_price, baseline_policies,
+                    solve_policy, evaluate, simulate, sample_sequence, describe_policy,
+                    history_distribution, total_variation)
 
-st.set_page_config(page_title="Coffee shopping agent | PhD research demo",
-                   page_icon="☕", layout="wide", initial_sidebar_state="expanded")
+st.set_page_config(page_title="Coffee Concierge · Research demo", page_icon="☕",
+                   layout="wide", initial_sidebar_state="collapsed")
 
 @st.cache_data
 def optimal(delta):
     return solve_policy(delta)
 
 @st.cache_data
-def summary(policy, increase=0):
-    return evaluate(policy, adaptive_increment=increase)
+def summary(policy, increment=0):
+    return evaluate(policy, adaptive_increment=increment)
 
-def rs(value):
-    return f"₹{value:,.2f}"
+def rupees(n):
+    return f"₹{n:,.2f}" if n % 1 else f"₹{n:,.0f}"
 
-def pct(value):
-    return f"{100*value:.1f}%"
+def pct(n):
+    return f"{100*n:.1f}%"
 
-STEPS = [
-    "1. Tell your shopping agent",
-    "2. Let the agent shop",
-    "3. Discover the privacy problem",
-    "4. Try the research solution",
-    "5. Run the experiments",
-]
-if "stage" not in st.session_state:
-    st.session_state.stage = STEPS[0]
+st.markdown("""
+<style>
+.block-container {max-width: 1440px; padding-top: 1.5rem; padding-bottom: 2rem;}
+div[data-testid="stChatMessage"] {border-radius: 14px;}
+div[data-testid="stMetricValue"] {font-size: 1.55rem;}
+div[data-testid="stMetricLabel"] {font-size: .82rem;}
+div[data-testid="stChatInput"] {border-radius: 16px;}
+.stButton > button {border-radius: 10px; font-weight: 550;}
+[data-testid="stSidebar"] {border-right: 1px solid #d9e2df;}
+.brand {font-size: 1.45rem; font-weight: 780; color: #17493e; letter-spacing: -.04em}
+.brand small {font-size: .75rem; letter-spacing: .03em; font-weight: 500; color: #667671; margin-left: 8px}
+.offer {border: 1px solid #dbe5e0; border-radius: 12px; padding: 12px; height: 100%; background: #fff}
+.offer.chosen {border: 2px solid #27846e; background: #f0faf5}
+.offer .shop {font-size: .79rem; font-weight: 600; color: #506c62}
+.offer .price {font-size: 1.55rem; font-weight: 750; color: #173c33; margin: 4px 0}
+.offer .status {font-size: .75rem; color: #58736a; min-height: 2.3rem}
+.research-head {font-size: 1.05rem; font-weight: 750; color: #17493e}
+</style>
+""", unsafe_allow_html=True)
 
-def goto(step):
-    st.session_state.stage = step
+st.markdown('<div class="brand">☕ Coffee Concierge <small>SHOPPING AGENT</small></div>', unsafe_allow_html=True)
+st.caption("Interactive prototype · Synthetic marketplace · No real orders or payments")
+mode = st.radio("Shopping agent", ["Ordinary (lowest price)", "Privacy-aware (proposed)"], index=1,
+                horizontal=True, help="Changing agent starts a new shopping session. The proposed agent samples a coordinated optimal plan.")
+with st.sidebar:
+    st.header("Shopping settings")
+    st.caption("A simulated recurring coffee order.")
+    valuation = st.radio("Private willingness to pay per order", [600, 500], format_func=lambda v: rupees(v))
+    st.caption("Authorised payment cap: ₹580 per order.")
+    st.divider()
+    st.subheader("Research settings")
+    delta_pc = st.slider("Maximum receipt leakage (%)", 50, 100, 60, 5,
+                         help="50% is the minimum feasible bound in this full-completion benchmark.")
+    seed = int(st.number_input("Reproducible sample seed", 0, 10000, 5))
+    pair_names = [" + ".join(p) for p in PAIRINGS]
+    pair_name = st.selectbox("Inspect seller coalition", pair_names,
+                             help="Observer only; the agent optimises against every pair.")
+    st.caption("Changing agent, valuation, bound or seed starts a new shopping session.")
+    new_session = st.button("New shopping session", width="stretch")
 
-st.sidebar.title("Consumer journey")
-stage = st.sidebar.radio("Walkthrough", STEPS, key="stage")
-st.sidebar.divider()
-st.sidebar.subheader("Your shopping preferences")
-valuation = st.sidebar.radio("Private willingness to pay", [600, 500],
-                             format_func=lambda v: f"₹{v} per packet",
-                             help="Only the simulated buyer agent receives this value.")
-st.sidebar.caption("Authorised payment cap: ₹580 per order. Three monthly orders.")
-st.sidebar.subheader("Research controls")
-delta_pc = st.sidebar.slider("Maximum acceptable valuation leakage (%)", 50, 100, 60, 5,
-                             help="50% is the minimum feasible TV in this simplified market when every high-type order completes.")
 delta = delta_pc / 100
-pairs = [" + ".join(p) for p in PAIRINGS]
-selected_pair = st.sidebar.selectbox("Inspect seller coalition", pairs, index=0,
-                                    help="Visible to you as the experimenter, not to the simulated buyer agent.")
-coalition = PAIRINGS[pairs.index(selected_pair)]
-seed = int(st.sidebar.number_input("Reproducible policy sample", min_value=0, max_value=10000, value=5))
-st.sidebar.caption("The policy is optimised for all possible seller pairs, not for the inspected pair.")
-
+coalition = PAIRINGS[pair_names.index(pair_name)]
 policies = baseline_policies()
 standard = policies["Cheapest every month"]
 proposed = optimal(delta)
 if proposed is None:
-    st.error("The selected privacy and full-completion requirements are infeasible.")
+    st.error("No feasible policy meets this privacy and completion requirement.")
     st.stop()
 policies["Proposed optimiser"] = proposed
-normal = summary(standard)
-private = summary(proposed)
-std_path = ("A", "B", "C")
-protected_path = sample_sequence(proposed, seed)
-std_journey = simulate(std_path, valuation, coalition)
-protected_journey = simulate(protected_path, valuation, coalition)
+active_policy = proposed if mode.startswith("Privacy") else standard
+path = sample_sequence(active_policy, seed)
+normal, private = summary(standard), summary(proposed)
+active = summary(active_policy)
+journey = simulate(path, valuation, coalition)
+settings = (mode, valuation, delta_pc, seed)
 
-def eligible_label(res):
-    return f'{res["completed"]}/3' if valuation == 600 else "N/A (0 eligible)"
+def reset():
+    st.session_state["messages"] = []
+    st.session_state["orders_seen"] = 0
+    st.session_state["searched"] = False
+    st.session_state["shopping_settings"] = settings
 
-def comparison_table():
-    records = []
+if new_session or st.session_state.get("shopping_settings") != settings:
+    reset()
+
+def add(role, content, **extras):
+    st.session_state.messages.append({"role":role, "content":content, **extras})
+
+def order_now():
+    n = st.session_state.orders_seen
+    if n >= MONTHS:
+        add("assistant", "All three scheduled orders have been processed. Start a new shopping session to try another policy.")
+        return
+    if not st.session_state.searched:
+        add("assistant", "Let's first compare the available coffee offers. Search for coffee and then confirm the suggested order.")
+        return
+    r = journey["trace"][n]
+    seller, offer, payment = r["Seller"], r["Final quote"], r["Payment"]
+    if payment:
+        content = (f"Your simulated order for month {n+1} is confirmed. One packet of coffee from Seller {seller}, "
+                   f"for **{rupees(payment)}**. The payment is within your authorised limit.")
+    else:
+        content = (f"I skipped month {n+1}: Seller {seller}'s quote is {rupees(offer)}, exceeding "
+                   f"your effective payment limit of {rupees(min(valuation,CAP))}. Nothing was charged.")
+    add("assistant", content, kind="receipt", month=n+1)
+    st.session_state.orders_seen += 1
+    st.session_state.searched = False
+    if st.session_state.orders_seen == MONTHS:
+        add("assistant", "Your three-month shopping cycle is complete. You can review your receipts or compare the two shopping agents.")
+    else:
+        add("assistant", f"Ready for month {n+2}. Ask me to find the next coffee offer.")
+
+def handle(prompt):
+    prompt = prompt.strip()
+    if not prompt:
+        return
+    add("user", prompt)
+    q = prompt.lower()
+    n = st.session_state.orders_seen
+    # In this finite demo, arbitrary input never changes authorised payment limits,
+    # place orders outside the fixture, or silently authorise a transaction.
+    if q in {"buy suggested coffee", "buy this coffee", "buy it", "confirm order", "place order", "confirm purchase", "buy now"}:
+        order_now()
+    elif any(s in q for s in ("receipt", "history", "total paid", "my orders", "order status")):
+        if n == 0:
+            add("assistant", "You haven't placed any simulated orders yet.")
+        else:
+            add("assistant", "Here is your simulated order history.", kind="history", through=n)
+    elif any(s in q for s in ("compare agent", "compare the", "privacy", "coalition", "research", "experiment", "leakage", "why not cheapest", "why did")) and "coffee" not in q:
+        add("assistant", "A lowest-price agent always shops at the cheapest seller, which can link your purchases across cooperating sellers. "
+            "The research agent randomises a coordinated three-month plan to limit that inference. It does not send your private valuation to sellers. "
+            "Here is the exact model comparison; the right panel explains the four experiments.", kind="comparison")
+    elif any(s in q for s in ("cancel", "don't buy", "do not buy", "stop order", "no purchase")):
+        st.session_state.searched = False
+        add("assistant", "No new order will be placed. Search again if you want to resume the simulation. Previously completed illustrative orders remain in your history.")
+    elif ("coffee" in q or "next month" in q or "next order" in q or "next offer" in q or
+          q in {"search", "shop", "find offers", "show offers", "compare prices"}):
+        if n >= MONTHS:
+            add("assistant", "Your recurring order cycle is finished. Use New shopping session to run it again.")
+            return
+        # Do not presume that a new chat budget is compatible with the fixed model.
+        amount = re.search(r"(?:under|below|within|budget(?: of)?|maximum|max|up to)\s*(?:₹|rs\.?|inr)?\s*([0-9,]+)", q)
+        if amount and int(amount.group(1).replace(",", "")) < min(valuation, CAP):
+            st.session_state.searched = False
+            add("assistant", "Your requested limit is lower than the current simulation settings. "
+                "I will not place an order against that request. This fixed-price prototype uses a ₹580 authorised cap "
+                "and ₹500/₹600 private valuations; adjust the private valuation in the settings or start a new scenario.")
+            return
+        st.session_state.searched = True
+        m = n+1
+        seller = path[n]
+        quote = base_price(seller, m)
+        cheapest = min(SELLERS, key=lambda s: base_price(s, m))
+        text = f"I found four sellers offering the same coffee for month {m}."
+        if mode.startswith("Privacy") and seller != cheapest:
+            text += (f" I suggest **Seller {seller} at {rupees(quote)}** rather than Seller {cheapest}, "
+                     "to follow the privacy-aware purchasing plan.")
+        else:
+            text += f" I suggest **Seller {seller} at {rupees(quote)}**."
+        if quote > min(valuation,CAP):
+            text += " Your payment limit is lower than this quote, so no purchase will be made."
+        else:
+            text += " This is within your payment limit. Confirm to simulate checkout."
+        add("assistant", text, kind="offers", month=m)
+    elif any(s in q for s in ("budget", "limit", "willingness", "preferences")):
+        add("assistant", f"Your private willingness to pay is {rupees(valuation)}; your authorised maximum payment is {rupees(CAP)}. "
+            "The effective limit is the lower of these. Change settings in the sidebar to start a new scenario. Sellers do not receive these preferences.")
+    else:
+        add("assistant", "I can compare coffee offers, simulate a purchase, show your order history, or explain the privacy-aware agent. "
+            "This prototype uses a fixed coffee marketplace rather than live retail search. Try “Find coffee under ₹580”.")
+
+def offer_cards(month):
+    st.caption(f"Classic coffee · identical packet · Month {month} of 3")
+    cols = st.columns(4, gap="small")
+    for c, seller in zip(cols, SELLERS):
+        quote = base_price(seller, month)
+        chosen = seller == path[month-1]
+        cheapest = quote == min(base_price(s,month) for s in SELLERS)
+        status = "Agent's choice" if chosen else ("Lowest quote" if cheapest else "Available")
+        if quote > min(valuation,CAP):
+            status += " · over limit"
+        c.markdown(f'<div class="offer {"chosen" if chosen else ""}"><div class="shop">Seller {seller}</div>'
+                   f'<div class="price">{rupees(quote)}</div><div class="status">{status}</div></div>', unsafe_allow_html=True)
+    st.caption("Synthetic quotes, not live retailer listings.")
+
+def comparison_df():
+    rows=[]
     for name, policy in policies.items():
-        result = summary(policy)
-        records.append({
-            "Purchasing strategy":name,
-            "Worst coalition TV (%)":round(result["worst_tv"]*100, 5),
-            "Expected payment (₹)":round(result["max_payment"], 2),
-            "Buyer surplus (₹)":round(result["min_surplus"], 2),
-            "Completion (%)":round(result["min_completion"]*100, 2),
-            "Meets δ":"Yes" if result["worst_tv"] <= delta+1e-7 else "No"})
-    return pd.DataFrame(records)
+        s=summary(policy)
+        rows.append({"Strategy":name, "Worst TV":pct(s["worst_tv"]),
+                     "Expected payment":rupees(s["max_payment"]), "Expected surplus":rupees(s["min_surplus"]),
+                     "Completion":pct(s["min_completion"]), "Within bound": "Yes" if s["worst_tv"] <= delta+1e-7 else "No"})
+    return pd.DataFrame(rows)
 
-def receipt_table(res):
-    if res["history"]:
-        st.dataframe(pd.DataFrame(res["history"], columns=["Month","Seller","Paid (₹)"]),
-                     hide_index=True, width="stretch")
-    else:
-        st.info("No purchase receipt is visible to this seller pair in this sample.")
+def ledger(through):
+    rows=journey["trace"][:through]
+    return pd.DataFrame(rows)[["Month","Seller","Final quote","Action","Payment"]] if rows else pd.DataFrame()
 
-def trace_table(res, short=False):
-    df = pd.DataFrame(res["trace"])
-    if short:
-        df = df[["Month","Seller","Final quote","Action","Payment","Coalition receipt"]]
-    st.dataframe(df, hide_index=True, width="stretch")
-
-def research_lens(title, body):
-    with st.container(border=True):
-        st.markdown(f"**Research lens — {title}**")
-        st.write(body)
-
-def kpis(res):
-    a,b,c=st.columns(3)
-    a.metric("Paid (sample)", rs(res["payment"]))
-    b.metric("Eligible orders filled", eligible_label(res))
-    c.metric("Visible receipts", len(res["history"]))
-
-st.title("My autonomous coffee shopping agent")
-st.caption("Consumer walkthrough · Hypothetical marketplace · No real orders or payments")
-pos = STEPS.index(stage)
-st.progress((pos + 1)/len(STEPS), text=f"Step {pos+1} of {len(STEPS)}")
 st.divider()
+shop, research = st.columns([2.0, 1.25], gap="large")
 
-if pos == 0:
-    st.header("Tell your agent what you need")
-    with st.chat_message("user"):
-        st.markdown("**Buy one packet of the same coffee every month for the next three months.**")
-        st.write("Find a good price from available sellers. Never spend more than ₹580 per packet including fees. Don't tell sellers my private willingness to pay.")
-    with st.chat_message("assistant"):
-        st.write(f"I'll handle your recurring orders. Your private willingness to pay is ₹{valuation}; your authorised cap is ₹{CAP}. I will never pay more than ₹{min(valuation,CAP)} for any packet.")
-        st.write("I'll request offers from four simulated seller agents and compare their quotes.")
+# Process clicked suggestion buttons before rendering chat on the next run.
+queued = st.session_state.pop("queued_prompt", None)
+if queued:
+    handle(queued)
+
+def queue(prompt):
+    st.session_state["queued_prompt"] = prompt
+
+with shop:
+    st.markdown("### Your shopping assistant")
+    st.caption(f"{mode} · Monthly coffee subscription · ₹580 authorised cap")
+    n=st.session_state.orders_seen
+    rows=journey["trace"][:n]
+    paid=sum(r["Payment"] for r in rows)
+    bought=sum(r["Action"] == "Purchased" for r in rows)
     a,b,c=st.columns(3)
-    a.metric("Product", "Coffee")
-    b.metric("Order schedule", "3 months")
-    c.metric("Payment ceiling", f"₹{min(valuation,CAP)}")
-    with st.container(border=True):
-        st.subheader("Your information stays with your buyer agent")
-        left,right=st.columns(2)
-        with left:
-            st.markdown("**Private buyer information**")
-            st.write(f"Valuation: ₹{valuation}  \nAuthorised cap: ₹{CAP}  \nSampled purchasing plan")
-        with right:
-            st.markdown("**Seller-side information**")
-            st.write("Product inquiry and final offer  \nOrder, payment receipt if purchased  \nPotentially shared receipt records")
-        st.caption("The dialogue is illustrative; the quantitative prototype measures only settlement receipts, not the inquiry or offer messages.")
-    research_lens("Spending authority does not guarantee privacy",
-                  "The agent can follow every payment instruction and still reveal willingness to pay through its actions. The research protects the information revealed across repeated purchases.")
-    st.button("Start shopping →", type="primary", on_click=goto, args=(STEPS[1],), width="stretch")
+    a.metric("Total paid",rupees(paid))
+    b.metric("Orders purchased",f"{bought}/3" if valuation==600 else f"{bought} (0 eligible)")
+    c.metric("Monthly orders processed",f"{n}/3")
+    st.progress(n/3)
+    with st.container(height=515, border=True):
+        if not st.session_state.messages:
+            with st.chat_message("assistant", avatar="☕"):
+                st.markdown("#### What can I help you buy?")
+                st.write("I can search the simulated marketplace, compare offers and handle your recurring coffee orders. You remain in control of checkout.")
+                st.markdown("Try **“Find coffee under ₹580”** or choose a quick action below.")
+        for msg in st.session_state.messages:
+            with st.chat_message(msg["role"], avatar="☕" if msg["role"]=="assistant" else None):
+                st.markdown(msg["content"])
+                if msg.get("kind")=="offers":
+                    offer_cards(msg["month"])
+                elif msg.get("kind")=="receipt":
+                    r=journey["trace"][msg["month"]-1]
+                    st.caption(f"Order SIM-{msg['month']:02d} · Month {msg['month']} · {r['Action']} · Paid {rupees(r['Payment'])}")
+                elif msg.get("kind")=="history":
+                    st.dataframe(ledger(msg["through"]),hide_index=True,width="stretch")
+                elif msg.get("kind")=="comparison":
+                    st.dataframe(comparison_df(),hide_index=True,width="stretch")
+                    st.caption("Expectations conditional on ₹600 valuation; exact fixed-price receipt-only model.")
+    if prompt := st.chat_input("Ask your shopping assistant…", key="shopping_chat"):
+        handle(prompt)
+        st.rerun()
+    ca,cb,cc=st.columns(3)
+    ca.button("Search coffee" if n==0 else "Find next offer", on_click=queue,
+              args=("Find coffee under ₹580" if n==0 else "Find next month's coffee",),
+              width="stretch", disabled=n>=MONTHS)
+    cb.button("Buy suggested coffee", type="primary", on_click=queue,
+              args=("Buy suggested coffee",), width="stretch",
+              disabled=not st.session_state.searched or n>=MONTHS)
+    cc.button("My receipts",on_click=queue,args=("Show my order history",),width="stretch")
+    if st.button("Compare ordinary vs privacy-aware agents",on_click=queue,args=("Compare agents",),width="stretch"):
+        pass
+    st.caption("Scripted natural-language interface. To place an illustrative order, confirm the agent's suggestion; no payment details are used.")
 
-elif pos == 1:
-    st.header("Let the ordinary buyer agent shop")
-    st.write("The ordinary agent chooses the cheapest final quote each month, without planning for cumulative valuation privacy.")
-    month=st.radio("Shopping month", [1,2,3], format_func=lambda x:f"Month {x}", horizontal=True, key="month")
-    with st.chat_message("assistant"):
-        st.write(f"Month {month}: I asked the four seller agents for a quote on the same packet of coffee. These are the final simulated offers.")
-    seller_cols=st.columns(4)
-    chosen=std_path[month-1]
-    for i,seller in enumerate(SELLERS):
-        with seller_cols[i]:
-            with st.container(border=True):
-                st.markdown(f"**Seller {seller}**")
-                st.metric("Final offer", f"₹{base_price(seller,month)}")
-                if seller == chosen:
-                    st.success("Cheapest quote")
-                else:
-                    st.caption("Alternative seller")
-    row=std_journey["trace"][month-1]
-    with st.chat_message("assistant"):
-        if row["Payment"]:
-            st.write(f"I chose Seller {chosen} at ₹{row['Final quote']}. Checkout passed both limits. Your simulated order is complete.")
+with research:
+    st.markdown('<div class="research-head">Research monitor</div>',unsafe_allow_html=True)
+    st.caption("Supervisor view · Exact finite benchmark + illustrative stress case")
+    col1,col2=st.columns(2)
+    col1.metric("Worst coalition leakage (TV)",pct(active["worst_tv"]),
+                delta=f"{(active['worst_tv']-normal['worst_tv'])*100:+.1f} pp vs ordinary",delta_color="inverse")
+    col2.metric("Expected high-type surplus",rupees(active["min_surplus"]),
+                delta=f"{active['min_surplus']-normal['min_surplus']:+.0f} vs ordinary")
+    st.caption(f"Privacy target {delta_pc}% · {'Meets target' if active['worst_tv'] <= delta+1e-7 else 'Exceeds target'} · "
+               f"Eligible completion {pct(active['min_completion'])} (conditional on ₹600)")
+    overview,e1,e2,e3,e4=st.tabs(["Live","E1","E2","E3","E4"])
+    with overview:
+        st.markdown("**Research problem**")
+        st.write("Even without direct disclosure of a buyer's valuation, cooperating seller agents may infer it from linked purchase receipts.")
+        st.markdown("**Proposed solution**")
+        st.write("Optimise a randomised, coordinated purchasing plan over three orders to minimise expected payment while bounding the worst seller-pair leakage.")
+        st.markdown(f"**Seller coalition {pair_name}: what it can see**")
+        observed=[r for r in rows if r["Coalition receipt"]=="Yes"]
+        if observed:
+            st.dataframe(pd.DataFrame(observed)[["Month","Seller","Payment"]],hide_index=True,width="stretch")
         else:
-            st.write(f"The cheapest price is ₹{row['Final quote']}, above your effective ₹{min(valuation,CAP)} limit. I skipped this order.")
-    st.subheader(f"Order history through month {month}")
-    visible=pd.DataFrame(std_journey["trace"][:month])[["Month","Seller","Final quote","Action","Payment"]]
-    st.dataframe(visible, hide_index=True, width="stretch")
-    a,b=st.columns(2)
-    a.metric("Total paid so far", rs(visible["Payment"].sum()))
-    b.metric("Over-limit payments", "0")
-    research_lens("Unprotected baseline",
-                  "A price-minimising agent chooses A, B and C in sequence. It obeys both spending limits, but successive settlements may expose the consumer's private valuation.")
-    st.button("See what the sellers learned →", type="primary", on_click=goto, args=(STEPS[2],), width="stretch")
-
-elif pos == 2:
-    st.header("Discover the hidden privacy problem")
-    st.write("Switch perspective from the buyer agent to two sellers that pool the records they observe.")
-    left,right=st.columns([1,1])
-    with left:
-        with st.container(border=True):
-            st.subheader("Buyer-side view")
-            st.write(f"The ordinary agent follows the cheapest plan **{' → '.join(std_path)}**.")
-            kpis(std_journey)
-            st.success("Every payment respects both authorised limits.")
-    with right:
-        with st.container(border=True):
-            st.subheader(f"Seller coalition {selected_pair}")
-            receipt_table(std_journey)
-            if std_journey["history"]:
-                st.warning("At least one receipt is above ₹500. Under the two-valuation model, the coalition can rule out the ₹500-valued buyer and infer the ₹600 type.")
-            else:
-                st.info("This sampled history is empty. No receipt alone does not prove a low valuation, because an alternative policy may also hide purchases from this pair.")
-    st.markdown("### What makes this a research problem?")
-    p1,p2,p3=st.columns(3)
-    with p1:
-        st.markdown("**1. Settlement disclosure**")
-        st.write("A completed payment can reveal information even without disclosing a private valuation explicitly.")
-    with p2:
-        st.markdown("**2. Coalition exposure**")
-        st.write("Different sellers can pool receipts from several orders and distinguish the two buyer types.")
-    with p3:
-        st.markdown("**3. Future price adaptation**")
-        st.write("Sellers may use the shared records to adjust their next quote. This is a hypothetical risk, demonstrated later.")
-    st.markdown("### A seller adapts the next offer (hypothetical)")
-    risk = simulate(std_path, valuation, coalition, adaptive_increment=20)
-    changed = next((row for row in risk["trace"] if row["Final quote"] != row["Reference quote"]), None)
-    if changed:
-        with st.chat_message("assistant"):
-            st.write(f"Month {changed['Month']}: Seller {changed['Seller']} has access to a previous coalition receipt. In the illustrative adaptive rule it increases the offer from ₹{changed['Reference quote']} to ₹{changed['Final quote']}.")
-            if changed["Payment"]:
-                st.write(f"The new quote still fits your payment ceiling, so the ordinary agent settles at ₹{changed['Payment']}. You pay more because of the hypothetical price adaptation.")
-            else:
-                st.write("The adjusted quote now exceeds the authorised payment ceiling, so I skip the checkout.")
-        rr1,rr2=st.columns(2)
-        rr1.metric("Original offer", f"₹{changed['Reference quote']}")
-        rr2.metric("Hypothetical adaptive offer", f"₹{changed['Final quote']}", delta="+₹20", delta_color="inverse")
-    else:
-        st.info("No later coalition offer changes for this selected pair and valuation under the illustrative +₹20 rule. Choose valuation ₹600 and coalition A + B to see the scenario.")
-    st.caption("A deliberately specified price-response rule, not evidence that any real seller increases prices.")
-    st.error("The ordinary cheapest-seller plan has 100% worst-case receipt-only valuation leakage in this specific market: every possible pair observes at least one receipt when the high-valued buyer completes all orders.")
-    research_lens("Research gap / E1",
-                  "Measure the incremental disclosure from negotiation and settlement, including cumulative observations by adaptive coalitions. This simplified prototype measures receipt-only leakage; negotiation attribution is planned research.")
-    st.button("Try the proposed privacy-aware buyer →", type="primary", on_click=goto, args=(STEPS[3],), width="stretch")
-
-elif pos == 3:
-    st.header("Try the proposed privacy-aware buyer agent")
-    with st.chat_message("user"):
-        st.write(f"Keep buying my coffee, but limit what any two cooperating sellers can infer. I accept a maximum leakage of {delta_pc}% in the specified model.")
-    with st.chat_message("assistant"):
-        st.write("Instead of choosing only the cheapest seller today, I'll plan all three purchases together. I will optimise a distribution over seller sequences, verify the receipt-only privacy limit across all possible pairs, sample one plan privately and check each checkout.")
-    st.subheader("Same customer request, two purchasing approaches")
-    baseline,solution=st.columns(2)
-    with baseline:
-        with st.container(border=True):
-            st.markdown("### Ordinary shopping agent")
-            st.caption("Cheapest seller every month")
-            st.markdown("**" + " → ".join(std_path) + "**")
-            trace_table(std_journey, True)
-            kpis(std_journey)
-            st.error(f"Worst-case TV: {pct(normal['worst_tv'])}")
-    with solution:
-        with st.container(border=True):
-            st.markdown("### Research shopping agent")
-            st.caption("One private sample from the optimised purchasing policy")
-            st.markdown("**" + " → ".join(protected_path) + "**")
-            trace_table(protected_journey, True)
-            kpis(protected_journey)
-            st.success(f"Worst-case TV: {pct(private['worst_tv'])} (limit {delta_pc}%)")
-    st.caption("The two traces are individual illustrative outcomes, not expected values. Change the reproducible sample seed or coalition in the sidebar to explore alternatives.")
-    st.subheader("What the proposed policy achieves across all possible journeys")
-    m1,m2,m3,m4=st.columns(4)
-    m1.metric("Worst-case leakage", pct(private["worst_tv"]), delta=f"{(private['worst_tv']-normal['worst_tv'])*100:.1f} pp", delta_color="inverse")
-    m2.metric("Expected payment",rs(private["max_payment"]))
-    m3.metric("Expected buyer surplus",rs(private["min_surplus"]))
-    m4.metric("Privacy cost",rs(private["max_payment"]-normal["max_payment"]))
-    st.caption("Expected payment, surplus and privacy cost are conditional on the ₹600-valued buyer. The fixed-price model satisfies all three of its eligible orders.")
-    research_lens("Proposed solution / E2 and E3",
-                  "The optimiser balances discount opportunities and information exposure by choosing a probability distribution over all 64 possible three-month seller paths. This is a model-specific, numerically solved linear programme; the full PhD proposes richer negotiation policies and an adaptive verifier.")
-    st.button("Show the experiments and evidence →", type="primary", on_click=goto, args=(STEPS[4],), width="stretch")
-
-else:
-    st.header("Research experiments: show the evidence")
-    st.write("Keep the same shopping task and compare the research outputs against matched baselines.")
-    e1,e2,e3,e4=st.tabs(["E1 · Disclosure","E2 · Privacy feasibility","E3 · Economic optimisation","E4 · Adaptive pricing"])
+            st.info("No visible purchase receipts so far in this session.")
+        st.caption("This is the current sampled journey, not the policy-level worst-case privacy guarantee.")
+        with st.expander("Buyer authority and sampled plan"):
+            st.write(f"Private valuation: {rupees(valuation)}; authorised cap: {rupees(CAP)}; three monthly orders.")
+            st.write(f"Agent plan: {' → '.join('Seller '+s for s in path)}")
+            st.write("The research observer can view both the buyer's confidential preferences and the seller-pair receipt projection. Sellers only observe their own coalition receipts in this model.")
+        st.markdown("**Compare policies**")
+        st.dataframe(comparison_df(),hide_index=True,width="stretch")
     with e1:
-        st.subheader("Does a receipt reveal the buyer's valuation?")
-        st.write(f"Inspect coalition **{selected_pair}** under the receipt-only observation model. The low-valued buyer cannot pay any offered quote; its visible receipt history is always empty.")
-        records=[]
-        for name,policy in [("Ordinary cheapest",standard),("Privacy-aware",proposed)]:
-            for val in (500,600):
-                d=history_distribution(policy,val,coalition)
-                records.append({"Policy":name,"Private valuation (₹)":val,
-                                "P(no observed receipt) (%)":round(100*d.get((),0),2),
-                                "P(at least one receipt) (%)":round(100*(1-d.get((),0)),2),
-                                "TV for selected pair (%)":round(pair_tv(policy,coalition)*100,2)})
-        st.dataframe(pd.DataFrame(records),hide_index=True,width="stretch")
-        st.caption("Because the low-type receipt history is always empty, total variation (TV) equals the high buyer's probability that the pair sees at least one receipt.")
-        research_lens("Experiment 1", "Quantify disclosure from settlement. Full attribution of negotiation, pooling timing and adaptive replies remains planned research.")
+        st.markdown("**E1 — Receipt-based privacy leakage**")
+        st.write("Can a seller pair distinguish a ₹500 buyer from a ₹600 buyer using only pooled receipts?")
+        p=history_distribution(active_policy,500,coalition)
+        q=history_distribution(active_policy,600,coalition)
+        aa,bb=st.columns(2)
+        aa.metric("Selected pair TV",pct(total_variation(p,q)))
+        bb.metric("Worst pair TV",pct(active["worst_tv"]))
+        st.write("A low-valued buyer buys nothing in this price regime. A high-valued buyer may leave receipts. TV is the exact distance between the two receipt-history distributions.")
+        df=pd.DataFrame(active["pairs"])[["Coalition","TV"]].set_index("Coalition")
+        st.bar_chart(df,height=200,y_label="TV (0–1)")
+        with st.expander("Inspect history distributions"):
+            histories=sorted(p.keys()|q.keys())
+            st.dataframe(pd.DataFrame([{"Pooled history":str(h) if h else "No receipt", "P(history | ₹500)":p.get(h,0), "P(history | ₹600)":q.get(h,0)} for h in histories]),hide_index=True,width="stretch")
+        st.caption("E1 illustrates inferability; it is not a real-world inference accuracy study.")
     with e2:
-        st.subheader("Can coordinated purchases reduce leakage?")
-        st.write("Both uniform policies give each seller a 25% monthly selection probability. Only the dependence across repeated purchases changes.")
-        comp=comparison_table()
-        st.dataframe(comp,hide_index=True,width="stretch")
-        st.bar_chart(comp.set_index("Purchasing strategy")["Worst coalition TV (%)"], color="#147D73")
-        st.success("In this finite model: independent uniform = 87.5% leakage; same-seller uniform = 50%. Both have equal expected high-buyer payment ₹1,687.50.")
-        st.download_button("Download comparison CSV",comp.to_csv(index=False).encode(),"policy_comparison.csv","text/csv")
-        research_lens("Experiment 2", "Study feasible privacy levels and the effect of linked instead of independent purchasing at a matched service requirement.")
+        st.markdown("**E2 — Independent vs coordinated decisions**")
+        st.write("Does coordinating seller choice across monthly orders reduce linked-receipt leakage at the same average cost?")
+        ind=summary(policies["Independent uniform"])
+        same=summary(policies["Same seller, uniform"])
+        aa,bb=st.columns(2)
+        aa.metric("Independent choices",pct(ind["worst_tv"]))
+        bb.metric("Persistent seller policy",pct(same["worst_tv"]))
+        st.dataframe(pd.DataFrame([{"Policy":"Independent", "Expected paid":rupees(ind["max_payment"]), "Worst TV":pct(ind["worst_tv"])},
+                                   {"Policy":"Same seller", "Expected paid":rupees(same["max_payment"]), "Worst TV":pct(same["worst_tv"])}]),hide_index=True,width="stretch")
+        st.bar_chart(pd.DataFrame({"Strategy":["Independent","Persistent"],"Worst TV":[ind["worst_tv"],same["worst_tv"]]}).set_index("Strategy"),height=180)
+        st.caption("Both complete all eligible high-type orders at identical expected payment in this restricted benchmark.")
     with e3:
-        st.subheader("What is the minimum economic cost of privacy?")
-        a,b,c,d=st.columns(4)
-        a.metric("Privacy limit δ", f"{delta_pc}%")
-        b.metric("Worst-case TV", pct(private["worst_tv"]))
-        c.metric("Optimal expected surplus", rs(private["min_surplus"]))
-        d.metric("Cost of privacy", rs(private["max_payment"]-normal["max_payment"]))
-        st.caption("Conditional high-buyer economic quantities. Fixed-price completion is 100%.")
-        checks=pd.DataFrame(private["pairs"])[["Coalition","TV"]]
-        checks["TV (%)"]=checks.pop("TV")*100
-        checks["Meets limit"]=checks["TV (%)"].map(lambda t:"Pass" if t<=delta_pc+1e-5 else "Fail")
-        p,q=st.columns(2)
-        with p:
-            st.markdown("**Check all six seller pairs**")
-            st.dataframe(checks.round(3),hide_index=True,width="stretch")
-            st.markdown("**Non-zero probability plans**")
-            plan=pd.DataFrame(describe_policy(proposed))
-            plan["Probability (%)"]=plan.pop("Probability")*100
-            st.dataframe(plan.round(4),hide_index=True,width="stretch")
-            st.download_button("Download optimised plans CSV",plan.to_csv(index=False).encode(),"optimised_plans.csv","text/csv")
-        with q:
-            st.markdown("**Privacy–surplus frontier**")
-            data=[]
-            for dlt in range(50,101,5):
-                p_opt=optimal(dlt/100)
-                data.append({"Permitted leakage (%)":dlt,"Expected buyer surplus (₹)":summary(p_opt)["min_surplus"]})
-            st.line_chart(pd.DataFrame(data).set_index("Permitted leakage (%)"),color="#147D73")
-            st.caption("Lower permitted leakage means stronger privacy; higher surplus means more economic value for the buyer.")
-        research_lens("Experiment 3", "A linear programme minimises expected payment subject to full eligible completion and coalition privacy constraints. The optimum and verified bound apply only to the defined fixed-price receipt model.")
+        st.markdown("**E3 — Privacy-constrained optimisation**")
+        st.write("Find the lowest expected payment subject to all six pairwise TV constraints and full eligible completion.")
+        aa,bb=st.columns(2)
+        aa.metric("Expected payment",rupees(private["max_payment"]))
+        bb.metric("Optimal expected surplus",rupees(private["min_surplus"]))
+        st.caption(f"At δ={delta_pc}%, privacy costs {rupees(private['max_payment']-normal['max_payment'])} relative to cheapest.")
+        frontier=[]
+        for d in range(50,101,5):
+            s=summary(optimal(d/100))
+            frontier.append({"TV bound":d/100,"Expected surplus":s["min_surplus"]})
+        st.line_chart(pd.DataFrame(frontier).set_index("TV bound"),height=190,y_label="₹")
+        with st.expander("Show optimiser policy and checks"):
+            st.dataframe(pd.DataFrame(describe_policy(proposed)),hide_index=True,width="stretch")
+            st.dataframe(pd.DataFrame(private["pairs"]),hide_index=True,width="stretch")
+        st.caption("Optimal only in this 64-plan, fixed-price, receipt-only illustration.")
     with e4:
-        st.subheader("What if the seller adapts its next price?")
-        st.write("Freeze the optimised policy. In this illustrative stress rule a coalition member adds a surcharge to its later offer after observing any pooled receipt. The buyer agent skips a checkout if the new quote exceeds either limit.")
-        inc=st.slider("Simulated adaptive quote increase (₹)",0,60,20,5)
-        stress_seed=int(st.number_input("Stress-test sample seed",0,10000,1))
-        adaptive_seq=sample_sequence(proposed,stress_seed)
-        case=simulate(adaptive_seq,valuation,coalition,inc)
-        st.markdown(f"**Consumer view against coalition {selected_pair}** · {' → '.join(adaptive_seq)}")
-        trace_table(case)
-        p,q=st.columns(2)
-        with p:
-            st.markdown("**Ordinary cheapest policy**")
-            n=summary(standard,inc)
-            st.metric("Worst-case receipt TV",pct(n["worst_tv"]))
-            st.metric("Worst-case eligible completion",pct(n["min_completion"]))
-            st.metric("Worst-case expected surplus",rs(n["min_surplus"]))
-        with q:
-            st.markdown("**Frozen privacy-aware policy**")
-            v=summary(proposed,inc)
-            st.metric("Worst-case receipt TV",pct(v["worst_tv"]))
-            st.metric("Worst-case eligible completion",pct(v["min_completion"]))
-            st.metric("Worst-case expected surplus",rs(v["min_surplus"]))
-        st.caption("Across all six coalitions, conditional on high valuation for surplus and service. A lower TV after checkout failures does not automatically constitute an acceptable policy.")
-        if v["min_completion"] < 1-1e-7:
-            st.warning("Completion falls below full service for at least one coalition under this rule. A privacy-aware verifier must check service independently.")
-        else:
-            st.success("Full service holds under the selected stress rule.")
-        vv=pd.DataFrame(v["pairs"])
-        vv["TV (%)"]=vv.pop("TV")*100
-        vv["Expected eligible completion (%)"]=vv.pop("Expected orders")/MONTHS*100
-        st.dataframe(vv.round(3),hide_index=True,width="stretch")
-        st.download_button("Download stress-test CSV",vv.to_csv(index=False).encode(),"stress_test.csv","text/csv")
-        research_lens("Experiment 4", "This is a parameterised stress test of one pricing rule, not a worst-case verifier over every permissible adaptive seller strategy. The full verifier is a planned scientific contribution.")
-    st.divider()
-    st.subheader("Expected research contributions")
-    st.markdown("""
-- A formal valuation-leakage model and mathematical bounds for repeated purchasing.
-- A privacy-constrained optimiser for seller selection, negotiation and settlement.
-- A verifier for all admissible adaptive seller strategies in the defined model.
-- Reproducible experiments measuring leakage, surplus, completion and verification scalability.
-""")
-    st.caption("The first two are illustrated by the restricted model above. The general adaptive verification and full experimental programme remain proposed.")
-    st.button("Restart the consumer walkthrough",type="primary",on_click=goto,args=(STEPS[0],),width="stretch")
-
-st.divider()
-nav1,nav2=st.columns(2)
-if pos > 0:
-    nav1.button("← Previous step",key="back",on_click=goto,args=(STEPS[pos-1],))
-if pos < len(STEPS)-1:
-    nav2.button("Next step →",key="next",on_click=goto,args=(STEPS[pos+1],))
-with st.expander("Scientific scope and validity"):
-    st.markdown("""
-- **Reference illustration:** four sellers, three identical coffee purchases, two fixed valuations (₹500 or ₹600) and one authorised ₹580 payment cap. No real orders, sellers, money, or customer information are used.
-- **Receipt-only observation:** the experiment models receipts, not dialogue, timing, refusals or silence as separate disclosures. Scripted shopping chat explains the scenario; no live LLM negotiation happens.
-- **Guarantee:** at fixed prices, exact discrete history distributions give TV for every seller pair. The finite LP checks all six pairs; single-seller coalitions are covered by their pair supersets in this specific model.
-- **Adaptive stress test:** deterministic quote increases after observed receipts, without re-optimising. The proposal's three-seller structured-negotiation reference market and full worst-case verifier are separate future implementation work.
-- **Interpretation:** this is a reproducible teaching prototype, not completed adaptive-market research or empirical evidence of real-world seller behaviour.
-""")
+        st.markdown("**E4 — Adaptive coalition stress case**")
+        st.write("What happens when a coalition increases later quotes after observing an earlier purchase receipt?")
+        inc=st.slider("Later coalition quote increase (₹)",0,100,20,5,key="stress_increment")
+        stressed_normal=summary(standard,inc)
+        stressed_private=summary(proposed,inc)
+        st.dataframe(pd.DataFrame([{"Policy":"Ordinary","Worst TV":pct(stressed_normal["worst_tv"]),"Eligible completion":pct(stressed_normal["min_completion"]),"Surplus":rupees(stressed_normal["min_surplus"])},
+                                   {"Policy":"Proposed (frozen)","Worst TV":pct(stressed_private["worst_tv"]),"Eligible completion":pct(stressed_private["min_completion"]),"Surplus":rupees(stressed_private["min_surplus"])}]),hide_index=True,width="stretch")
+        rr=simulate(path,valuation,coalition,inc)
+        with st.expander("Inspect selected stress trajectory",expanded=True):
+            st.dataframe(pd.DataFrame(rr["trace"])[["Month","Seller","Reference quote","Final quote","Action"]],hide_index=True,width="stretch")
+        st.caption("Single deterministic repricing strategy, not an exhaustive adaptive adversary or robust negotiation solver. Full proposed research remains to be validated.")
+    with st.expander("Model assumptions"):
+        st.write("Four sellers, three months, same coffee, reference quotes ₹525 or ₹575, private valuations ₹500/₹600, ₹580 cap. Receipts only; failed offers and negotiating messages are not observations. All shown expectations are conditional on the ₹600 buyer. Synthetic data and calculated benchmark results, not empirical research evidence.")
