@@ -1,6 +1,6 @@
-# Agentic Commerce Privacy Lab
+# Agentic Commerce Privacy Lab — Consumer Walkthrough
 
-A small Streamlit research demonstrator for **Privacy-Constrained Optimal Negotiation and Settlement Against Adaptive Seller Coalitions in Agentic Commerce**.
+A five-step, chat-style Streamlit shopping walkthrough for **Privacy-Constrained Optimal Negotiation and Settlement Against Adaptive Seller Coalitions in Agentic Commerce**.
 
 This is an educational simulation, not completed research or a live purchasing system. It uses the four-seller, three-month, two-valuation **receipt-only** illustration in the proposal. No API keys, account credentials, real transactions, databases, or external LLM services are required.
 
@@ -31,15 +31,17 @@ Open the local URL printed by Streamlit, usually http://localhost:8501.
 
 Official reference: https://docs.streamlit.io/deploy/streamlit-community-cloud/deploy-your-app/deploy
 
-## Demonstrate the research in two minutes
+## Demonstrate the research in three minutes
 
-1. Set privacy leakage δ to **60%**; select illustrative coalition **A + B**.
-2. In tab 1, show the same three-month shopping task using the cheapest policy and the proposed optimiser. Change the sample seed to see different seller sequences, then change the private valuation to ₹500.
-3. In tab 2, compare the two uniform policies: independent uniform choice has 87.5% worst-case receipt leakage; uniformly selecting one seller for all orders has 50%. Both cost ₹1,687.50 in expectation for the ₹600 buyer.
-4. In tab 3, show the actual LP solution: at δ=60%, expected payment is ₹1,665, surplus ₹135, and privacy costs ₹90 compared with the unconstrained cheapest policy. Move the privacy slider to trace the trade-off.
-5. In tab 4, apply a hypothetical adaptive quote increase to stress-test the frozen policy. A higher quote can exceed the cap, and the agent skips the purchase. Show why privacy and purchase completion must be measured separately.
+Start with **₹600 private valuation, δ=60%, coalition A + B, sample seed 5** in the sidebar. Click the navigation buttons to lead your guide through the experience.
 
-All economic metrics refer to the high-valued buyer, conditional on valuation ₹600. The low-valued buyer has no eligible orders in this particular illustration; the full research reference market is a separate three-seller negotiation model.
+1. **Tell your shopping agent:** The consumer requests identical coffee each month and gives a private willingness to pay and a separate ₹580 payment cap. Distinguish private information from what the sellers see.
+2. **Let the agent shop:** Switch between Month 1, 2 and 3. Compare the four offers, choose the cheapest, check the payment limits, and show the simulated order history.
+3. **Discover the privacy problem:** Inspect the two cooperating sellers' pooled receipts. The ordinary cheapest plan reveals the high valuation in this special two-valuation receipt-only model. Show the hypothetical +₹20 adaptive quote after a previous coalition receipt.
+4. **Try the research solution:** See ordinary purchasing alongside a sampled privacy-aware plan. The actual LP solves all 64 sequences, checks all seller pairs, samples a plan, and enforces payment limits. At δ=60%, expected payment is ₹1,665, surplus ₹135, and privacy costs ₹90 compared with always buying from the cheapest seller. Change the leakage slider, coalition or seed to explore.
+5. **Run the experiments:** E1 measures the receipt-only disclosure illustration. E2 compares uniform independent and coordinated choices (87.5% vs 50% worst-case TV at identical expected payment). E3 shows the privacy–surplus frontier, optimiser and pairwise checks. E4 tests the frozen policy under a parameterised adaptive price rule; privacy and eligible completion are checked separately.
+
+The chats are scripted descriptions of the simulated market and not live language model calls. All economic expectations refer to the high-valued buyer, conditional on valuation ₹600. The low-valued buyer has no eligible orders in this illustration; the full research reference market is a separate three-seller negotiation model.
 
 ## Scientific scope
 
