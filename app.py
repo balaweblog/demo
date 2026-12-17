@@ -1,12 +1,14 @@
 """Conversational coffee concierge and reproducible research monitor."""
 import re
+from pathlib import Path
+from html import escape
 import pandas as pd
 import streamlit as st
 from market import (SELLERS, PAIRINGS, CAP, MONTHS, base_price, baseline_policies,
                     solve_policy, evaluate, simulate, sample_sequence, describe_policy,
                     history_distribution, total_variation)
 
-st.set_page_config(page_title="Coffee Concierge · Research demo", page_icon="☕",
+st.set_page_config(page_title="Bean & Bloom · Agentic Marketplace", page_icon="☕",
                    layout="wide", initial_sidebar_state="collapsed")
 
 @st.cache_data
@@ -23,28 +25,66 @@ def rupees(n):
 def pct(n):
     return f"{100*n:.1f}%"
 
+ASSET = Path(__file__).parent / "assets" / "classic-coffee.jpg"
+PRODUCT = "Bean & Bloom Classic Coffee"
+SELLER_NAMES = {"A":"Roast House", "B":"Brew Bazaar", "C":"Bean Direct", "D":"Morning Market"}
+PROBLEM = ("Purchase receipts can reveal a consumer's private willingness to pay even when it is never "
+           "sent to a seller. Cooperating seller agents can pool receipts and distinguish buyer types.")
+SOLUTION = ("The buyer agent samples a coordinated three-order policy that minimises expected payment "
+            "while bounding receipt-history total variation against every seller pair. This is an exact "
+            "fixed-price illustration, not a full adaptive negotiation solver.")
+
+def hint(label, explanation):
+    """Hover, focus and native title fallback; text is static and escaped."""
+    return (f'<span class="hint" tabindex="0" aria-label="{escape(explanation,quote=True)}" '
+            f'title="{escape(explanation,quote=True)}">{escape(label)} <span class="hint-icon">i</span>'
+            f'<span class="hint-tooltip" role="tooltip">{escape(explanation)}</span></span>')
+
+def rich(html):
+    st.markdown(html, unsafe_allow_html=True)
+
 st.markdown("""
 <style>
-.block-container {max-width: 1440px; padding-top: 1.5rem; padding-bottom: 2rem;}
-div[data-testid="stChatMessage"] {border-radius: 14px;}
-div[data-testid="stMetricValue"] {font-size: 1.55rem;}
-div[data-testid="stMetricLabel"] {font-size: .82rem;}
-div[data-testid="stChatInput"] {border-radius: 16px;}
-.stButton > button {border-radius: 10px; font-weight: 550;}
+.block-container {max-width: 1560px; padding-top: 1.35rem; padding-bottom: 2rem;}
+[data-testid="stAppViewContainer"] {background: #fafbf8;}
+[data-testid="stChatMessage"] {border-radius: 12px;}
+[data-testid="stMetricValue"] {font-size: 1.4rem;}
+[data-testid="stMetricLabel"] {font-size: .82rem;}
+[data-testid="stChatInput"] {border-radius: 14px;}
+.stButton > button {border-radius: 10px; font-weight: 600;}
 [data-testid="stSidebar"] {border-right: 1px solid #d9e2df;}
-.brand {font-size: 1.45rem; font-weight: 780; color: #17493e; letter-spacing: -.04em}
-.brand small {font-size: .75rem; letter-spacing: .03em; font-weight: 500; color: #667671; margin-left: 8px}
-.offer {border: 1px solid #dbe5e0; border-radius: 12px; padding: 12px; height: 100%; background: #fff}
-.offer.chosen {border: 2px solid #27846e; background: #f0faf5}
-.offer .shop {font-size: .79rem; font-weight: 600; color: #506c62}
-.offer .price {font-size: 1.55rem; font-weight: 750; color: #173c33; margin: 4px 0}
-.offer .status {font-size: .75rem; color: #58736a; min-height: 2.3rem}
-.research-head {font-size: 1.05rem; font-weight: 750; color: #17493e}
+[data-testid="stVerticalBlockBorderWrapper"] {border-radius: 14px;}
+.brand {font-size: 1.85rem; font-weight: 850; color: #1d4435; letter-spacing: -.055em; line-height: 1.1}
+.brand small {font-size: .76rem; letter-spacing: .04em; font-weight: 600; color: #6c766b; margin-left: 10px}
+.breadcrumb {font-size: .82rem; color: #788276; margin: 5px 0 8px;}
+.product-title {font-size: 1.55rem; font-weight: 780; color: #20392e; line-height: 1.25; margin-bottom: 4px;}
+.price-large {font-size: 2rem; font-weight: 760; letter-spacing: -.045em; color: #1d4435; margin: 8px 0;}
+.seller-card {background: white; border: 1px solid #dce5dc; border-radius: 12px; padding: 14px; margin: 3px 0;}
+.seller-card.chosen {background: #f0f8ee; border: 1.5px solid #57916d;}
+.seller-top {display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;}
+.seller-name {font-size: 1rem; font-weight: 730; color: #254335;}
+.seller-code {font-size: .72rem; color:#64776c;}
+.seller-price {font-size: 1.5rem; font-weight: 780; color: #20392e; margin: 8px 0 2px;}
+.seller-note {font-size: .8rem; color: #607267; margin-bottom:4px;}
+.seller-tag {font-size: .74rem; font-weight: 670; color:#2a724e; background:#e6f2e8; border-radius:6px; padding:4px 7px;}
+.seller-tag.neutral {color:#697566; background:#f0f2ed;}
+.cart-box {border:1px solid #e0e5db; border-radius: 12px; padding:13px; background:white;}
+.cart-box strong {color:#254335;}
+.research-head {font-size: 1.15rem; font-weight: 780; color: #284c3a;}
+.research-label {display:inline-block; border:1px solid #dce7dc; background:#f2f7f0; color:#345d40; padding:8px 10px; border-radius:8px; margin-right:8px; font-size:.82rem; font-weight:650;}
+.hint {display:inline-block; position:relative; color:inherit; cursor:help; outline-offset:3px; text-decoration:none;}
+.hint-icon {display:inline-flex; align-items:center; justify-content:center; width:15px; height:15px; font-size:10px; border:1px solid #739381; border-radius:50%; margin-left:2px; color:#467958; font-weight:700;}
+.hint-tooltip {pointer-events:none; visibility:hidden; opacity:0; position:absolute; left:0; top:calc(100% + 6px); z-index:99999; width: min(290px, 75vw); background:#183d30; color:#fff; border-radius:9px; padding:10px 12px; box-shadow:0 6px 24px #15362926; font-size: .79rem; line-height:1.45; font-weight:500; transition:opacity .15s;}
+.hint:hover .hint-tooltip, .hint:focus .hint-tooltip, .hint:focus-visible .hint-tooltip {visibility:visible; opacity:1;}
+.actor-row {display:flex; align-items:center; gap:8px; margin:6px 0; color:#334e3b; font-size:.82rem;}
+.actor {border:1px solid #dce7dc; background:#fff; border-radius:7px; padding:6px 8px; font-weight:650;}
+.actor-arrow {color:#739381; font-weight:700;}
+@media (max-width: 900px) {.brand small{display:block;margin-left:0;margin-top:4px}.product-title{font-size:1.25rem}}
 </style>
 """, unsafe_allow_html=True)
 
-st.markdown('<div class="brand">☕ Coffee Concierge <small>SHOPPING AGENT</small></div>', unsafe_allow_html=True)
-st.caption("Interactive prototype · Synthetic marketplace · No real orders or payments")
+rich('<div class="brand">bean &amp; bloom <small>AGENTIC MARKETPLACE</small></div>')
+st.caption("Fictional B2C storefront • Buyer agent + four seller agents • No real transaction")
 mode = st.radio("Shopping agent", ["Ordinary (lowest price)", "Privacy-aware (proposed)"], index=1,
                 horizontal=True, help="Changing agent starts a new shopping session. The proposed agent samples a coordinated optimal plan.")
 with st.sidebar:
@@ -83,21 +123,54 @@ def reset():
     st.session_state["messages"] = []
     st.session_state["orders_seen"] = 0
     st.session_state["searched"] = False
+    st.session_state["catalog_visible"] = True
+    st.session_state["search_notice"] = ""
+    st.session_state["cart_month"] = None
+    st.session_state["events"] = []
     st.session_state["shopping_settings"] = settings
 
 if new_session or st.session_state.get("shopping_settings") != settings:
     reset()
 
+for key, value in [("cart_month",None), ("catalog_visible",True), ("search_notice",""), ("events",[])]:
+    if key not in st.session_state:
+        st.session_state[key] = value
+
+def event(month, source, target, message, audience):
+    st.session_state.events.append({"Month":month, "From":source, "To":target,
+                                    "Message":message, "Visibility":audience})
+
+def clear_pending():
+    st.session_state.searched = False
+    st.session_state.cart_month = None
+
 def add(role, content, **extras):
     st.session_state.messages.append({"role":role, "content":content, **extras})
+
+def stage_cart():
+    n = st.session_state.orders_seen
+    if n >= MONTHS or not st.session_state.searched:
+        add("assistant", "Search for the coffee offers first to receive a recommendation.")
+        return
+    if st.session_state.cart_month == n+1:
+        add("assistant", "The suggested offer is already in your cart. Review it and confirm checkout.")
+        return
+    st.session_state.cart_month = n+1
+    s = path[n]
+    amount = base_price(s,n+1)
+    event(n+1,"Buyer agent","Buyer",f"Prepared cart: one packet, Seller {s}, {rupees(amount)}.","Buyer only")
+    if amount <= min(valuation,CAP):
+        add("assistant", f"I added one packet from **{SELLER_NAMES[s]} (Seller {s})** at {rupees(amount)} to your cart. Review the cart and confirm the simulated purchase.")
+    else:
+        add("assistant", f"This quote of {rupees(amount)} is above your effective {rupees(min(valuation,CAP))} limit. The offer is blocked; you can record a skipped month instead.")
 
 def order_now():
     n = st.session_state.orders_seen
     if n >= MONTHS:
         add("assistant", "All three scheduled orders have been processed. Start a new shopping session to try another policy.")
         return
-    if not st.session_state.searched:
-        add("assistant", "Let's first compare the available coffee offers. Search for coffee and then confirm the suggested order.")
+    if not st.session_state.searched or st.session_state.cart_month != n+1:
+        add("assistant", "Add the recommended offer to your cart first. Checkout requires explicit confirmation.")
         return
     r = journey["trace"][n]
     seller, offer, payment = r["Seller"], r["Final quote"], r["Payment"]
@@ -108,8 +181,13 @@ def order_now():
         content = (f"I skipped month {n+1}: Seller {seller}'s quote is {rupees(offer)}, exceeding "
                    f"your effective payment limit of {rupees(min(valuation,CAP))}. Nothing was charged.")
     add("assistant", content, kind="receipt", month=n+1)
+    if payment:
+        event(n+1,"Buyer agent",f"Seller {seller}",f"Confirmed purchase of one packet at {rupees(payment)}.","Selected seller")
+        event(n+1,f"Seller {seller}","Buyer agent",f"Issued receipt SIM-{n+1:02d}; paid {rupees(payment)}.","Buyer + selected seller")
+    else:
+        event(n+1,"Buyer agent","Buyer","Payment limit failed; no receipt generated.","Buyer only")
     st.session_state.orders_seen += 1
-    st.session_state.searched = False
+    clear_pending()
     if st.session_state.orders_seen == MONTHS:
         add("assistant", "Your three-month shopping cycle is complete. You can review your receipts or compare the two shopping agents.")
     else:
@@ -124,8 +202,13 @@ def handle(prompt):
     n = st.session_state.orders_seen
     # In this finite demo, arbitrary input never changes authorised payment limits,
     # place orders outside the fixture, or silently authorise a transaction.
-    if q in {"buy suggested coffee", "buy this coffee", "buy it", "confirm order", "place order", "confirm purchase", "buy now"}:
-        order_now()
+    if q in {"buy suggested coffee", "buy this coffee", "buy it", "add to cart", "add recommended offer", "review blocked offer", "buy now"}:
+        stage_cart()
+    elif q in {"confirm order","place order","confirm purchase","confirm checkout","skip this month"}:
+        if q == "skip this month" and n < MONTHS and journey["trace"][n]["Payment"] > 0:
+            add("assistant","This is an eligible order. To cancel without recording it, remove the offer from your cart.")
+        else:
+            order_now()
     elif any(s in q for s in ("receipt", "history", "total paid", "my orders", "order status")):
         if n == 0:
             add("assistant", "You haven't placed any simulated orders yet.")
@@ -136,7 +219,7 @@ def handle(prompt):
             "The research agent randomises a coordinated three-month plan to limit that inference. It does not send your private valuation to sellers. "
             "Here is the exact model comparison; the right panel explains the four experiments.", kind="comparison")
     elif any(s in q for s in ("cancel", "don't buy", "do not buy", "stop order", "no purchase")):
-        st.session_state.searched = False
+        clear_pending()
         add("assistant", "No new order will be placed. Search again if you want to resume the simulation. Previously completed illustrative orders remain in your history.")
     elif ("coffee" in q or "next month" in q or "next order" in q or "next offer" in q or
           q in {"search", "shop", "find offers", "show offers", "compare prices"}):
@@ -146,13 +229,22 @@ def handle(prompt):
         # Do not presume that a new chat budget is compatible with the fixed model.
         amount = re.search(r"(?:under|below|within|budget(?: of)?|maximum|max|up to)\s*(?:₹|rs\.?|inr)?\s*([0-9,]+)", q)
         if amount and int(amount.group(1).replace(",", "")) < min(valuation, CAP):
-            st.session_state.searched = False
+            clear_pending()
+            st.session_state.catalog_visible = False
+            st.session_state.search_notice = "No eligible offer for your requested lower limit in the current fixed-model settings. Review the settings or search again."
             add("assistant", "Your requested limit is lower than the current simulation settings. "
                 "I will not place an order against that request. This fixed-price prototype uses a ₹580 authorised cap "
                 "and ₹500/₹600 private valuations; adjust the private valuation in the settings or start a new scenario.")
             return
         st.session_state.searched = True
+        st.session_state.catalog_visible = True
+        st.session_state.search_notice = ""
+        st.session_state.cart_month = None
         m = n+1
+        event(m,"Buyer","Buyer agent",f"Private valuation {rupees(valuation)}, authorised cap {rupees(CAP)}.","Buyer only")
+        event(m,"Buyer agent","All four sellers","Request identical SKU, quantity 1. Do not share private valuation.","Simulated quote exchange")
+        for s in SELLERS:
+            event(m,f"Seller {s}","Buyer agent",f"Fixed quote: {rupees(base_price(s,m))}.","Simulated quote exchange")
         seller = path[n]
         quote = base_price(seller, m)
         cheapest = min(SELLERS, key=lambda s: base_price(s, m))
@@ -166,6 +258,7 @@ def handle(prompt):
             text += " Your payment limit is lower than this quote, so no purchase will be made."
         else:
             text += " This is within your payment limit. Confirm to simulate checkout."
+        event(m,"Buyer agent","Buyer",f"Recommend Seller {seller} at {rupees(quote)} using selected three-order policy.","Buyer only")
         add("assistant", text, kind="offers", month=m)
     elif any(s in q for s in ("budget", "limit", "willingness", "preferences")):
         add("assistant", f"Your private willingness to pay is {rupees(valuation)}; your authorised maximum payment is {rupees(CAP)}. "
@@ -174,19 +267,47 @@ def handle(prompt):
         add("assistant", "I can compare coffee offers, simulate a purchase, show your order history, or explain the privacy-aware agent. "
             "This prototype uses a fixed coffee marketplace rather than live retail search. Try “Find coffee under ₹580”.")
 
+def search_query(query):
+    q=query.strip()
+    if not q:
+        q="Find coffee under ₹580"
+    if "coffee" in q.lower() or "bean" in q.lower():
+        handle(q if "coffee" in q.lower() else q+" coffee")
+    else:
+        add("user",q)
+        clear_pending()
+        st.session_state.catalog_visible = False
+        st.session_state.search_notice = "No results found. Search for Classic Coffee to view the controlled simulation."
+        add("assistant","No matching product in this simulated catalogue. Try Classic Coffee. This prototype keeps one identical SKU across all sellers for a controlled research comparison.")
+
 def offer_cards(month):
-    st.caption(f"Classic coffee · identical packet · Month {month} of 3")
-    cols = st.columns(4, gap="small")
-    for c, seller in zip(cols, SELLERS):
-        quote = base_price(seller, month)
-        chosen = seller == path[month-1]
-        cheapest = quote == min(base_price(s,month) for s in SELLERS)
-        status = "Agent's choice" if chosen else ("Lowest quote" if cheapest else "Available")
-        if quote > min(valuation,CAP):
-            status += " · over limit"
-        c.markdown(f'<div class="offer {"chosen" if chosen else ""}"><div class="shop">Seller {seller}</div>'
-                   f'<div class="price">{rupees(quote)}</div><div class="status">{status}</div></div>', unsafe_allow_html=True)
-    st.caption("Synthetic quotes, not live retailer listings.")
+    """Actual same-SKU seller quotes; all seller names are fictional aliases."""
+    cheapest = min(base_price(s,month) for s in SELLERS)
+    # Two columns provide enough room for realistic price and seller details.
+    cols=st.columns(2,gap="small")
+    for i,s in enumerate(SELLERS):
+        price=base_price(s,month)
+        chosen=s==path[month-1]
+        name=SELLER_NAMES[s]
+        if chosen and price>min(valuation,CAP):
+            status="Suggested · Over limit"
+        elif chosen:
+            status="Agent recommended"
+        elif price==cheapest:
+            status="Lowest available quote"
+        else:
+            status="Alternative offer"
+        why = SOLUTION if chosen and mode.startswith("Privacy") else (
+            "The ordinary buyer agent chooses the lowest price each month, which can create linked receipt exposure. "+PROBLEM if chosen else
+            "Independent seller agent quotes the identical SKU. The benchmark uses fixed quotes, with no visibility into the buyer's valuation.")
+        cols[i%2].markdown(
+            f'<div class="seller-card {"chosen" if chosen else ""}">'
+            f'<div class="seller-top"><div><div class="seller-name">{escape(name)}</div><div class="seller-code">Seller {s} · Independent seller agent</div></div>'
+            f'<span class="seller-tag {"" if chosen else "neutral"}">{hint(status,why)}</span></div>'
+            f'<div class="seller-price">{rupees(price)}</div>'
+            f'<div class="seller-note">Same 250 g packet · Inclusive quote</div>'
+            f'<div class="seller-note">{"Within payment limit" if price<=min(valuation,CAP) else "Exceeds payment limit"}</div></div>',
+            unsafe_allow_html=True)
 
 def comparison_df():
     rows=[]
@@ -201,10 +322,7 @@ def ledger(through):
     rows=journey["trace"][:through]
     return pd.DataFrame(rows)[["Month","Seller","Final quote","Action","Payment"]] if rows else pd.DataFrame()
 
-st.divider()
-shop, research = st.columns([2.0, 1.25], gap="large")
-
-# Process clicked suggestion buttons before rendering chat on the next run.
+# Dispatch queued user actions before rendering.
 queued = st.session_state.pop("queued_prompt", None)
 if queued:
     handle(queued)
@@ -212,80 +330,170 @@ if queued:
 def queue(prompt):
     st.session_state["queued_prompt"] = prompt
 
-with shop:
-    st.markdown("### Your shopping assistant")
-    st.caption(f"{mode} · Monthly coffee subscription · ₹580 authorised cap")
-    n=st.session_state.orders_seen
-    rows=journey["trace"][:n]
-    paid=sum(r["Payment"] for r in rows)
-    bought=sum(r["Action"] == "Purchased" for r in rows)
-    a,b,c=st.columns(3)
-    a.metric("Total paid",rupees(paid))
-    b.metric("Orders purchased",f"{bought}/3" if valuation==600 else f"{bought} (0 eligible)")
-    c.metric("Monthly orders processed",f"{n}/3")
-    st.progress(n/3)
-    with st.container(height=515, border=True):
-        if not st.session_state.messages:
-            with st.chat_message("assistant", avatar="☕"):
-                st.markdown("#### What can I help you buy?")
-                st.write("I can search the simulated marketplace, compare offers and handle your recurring coffee orders. You remain in control of checkout.")
-                st.markdown("Try **“Find coffee under ₹580”** or choose a quick action below.")
-        for msg in st.session_state.messages:
-            with st.chat_message(msg["role"], avatar="☕" if msg["role"]=="assistant" else None):
-                st.markdown(msg["content"])
-                if msg.get("kind")=="offers":
-                    offer_cards(msg["month"])
-                elif msg.get("kind")=="receipt":
-                    r=journey["trace"][msg["month"]-1]
-                    st.caption(f"Order SIM-{msg['month']:02d} · Month {msg['month']} · {r['Action']} · Paid {rupees(r['Payment'])}")
-                elif msg.get("kind")=="history":
-                    st.dataframe(ledger(msg["through"]),hide_index=True,width="stretch")
-                elif msg.get("kind")=="comparison":
-                    st.dataframe(comparison_df(),hide_index=True,width="stretch")
-                    st.caption("Expectations conditional on ₹600 valuation; exact fixed-price receipt-only model.")
-    if prompt := st.chat_input("Ask your shopping assistant…", key="shopping_chat"):
-        handle(prompt)
+n = st.session_state.orders_seen
+rows = journey["trace"][:n]
+paid = sum(r["Payment"] for r in rows)
+bought = sum(r["Action"]=="Purchased" for r in rows)
+
+# Consumer market search with independent product navigation.
+with st.form("market_search",border=False):
+    search_col,search_button = st.columns([5,1],vertical_alignment="bottom")
+    with search_col:
+        query=st.text_input("Search marketplace",placeholder="Search for coffee, e.g. classic coffee under ₹580",label_visibility="collapsed")
+    with search_button:
+        submitted=st.form_submit_button("Search",type="primary",width="stretch")
+    if submitted:
+        search_query(query)
         st.rerun()
-    ca,cb,cc=st.columns(3)
-    ca.button("Search coffee" if n==0 else "Find next offer", on_click=queue,
-              args=("Find coffee under ₹580" if n==0 else "Find next month's coffee",),
-              width="stretch", disabled=n>=MONTHS)
-    cb.button("Buy suggested coffee", type="primary", on_click=queue,
-              args=("Buy suggested coffee",), width="stretch",
-              disabled=not st.session_state.searched or n>=MONTHS)
-    cc.button("My receipts",on_click=queue,args=("Show my order history",),width="stretch")
-    if st.button("Compare ordinary vs privacy-aware agents",on_click=queue,args=("Compare agents",),width="stretch"):
-        pass
-    st.caption("Scripted natural-language interface. To place an illustrative order, confirm the agent's suggestion; no payment details are used.")
+
+shop, research = st.columns([2.15,1.15], gap="large")
+with shop:
+    marketplace,conversation,orders=st.tabs(["Marketplace","Buyer agent chat","My orders"])
+    with marketplace:
+        a,b,c=st.columns(3)
+        a.metric("Cart", "1 item" if st.session_state.cart_month else "Empty")
+        b.metric("Total paid",rupees(paid))
+        c.metric("Monthly orders processed",f"{n}/3")
+        st.progress(n/3)
+        if n>=MONTHS:
+            st.success("Your three-month shopping cycle is complete. See My orders for your receipts, or switch shopping agents for a comparison.")
+        elif not st.session_state.catalog_visible:
+            st.info(st.session_state.search_notice or "No matching products. Search for Classic Coffee.")
+        else:
+            m=n+1
+            with st.container(border=True):
+                rich('<div class="breadcrumb">Marketplace / Grocery / Coffee</div>')
+                photo, details=st.columns([1,1.7],gap="medium")
+                with photo:
+                    st.image(str(ASSET),width="stretch")
+                with details:
+                    rich(f'<div class="product-title">{PRODUCT}</div>')
+                    st.caption("Ground coffee • 250 g • Same SKU across all sellers")
+                    rich(f'<div class="price-large">From {rupees(min(base_price(s,m) for s in SELLERS))}</div>')
+                    rich(f'<div class="seller-note">{hint("4 competing sellers", "Each fictional seller independently returns a fixed quote for the identical product. Seller names and packaging are illustrative, not actual retailers.")}</div>')
+                    st.write(f"Monthly delivery {m} of {MONTHS} · Quantity: 1")
+                    st.caption("Fictional product; shipping and tax included in the illustrative quote.")
+                st.markdown(f"**{hint('Buyer agent recommendation', SOLUTION if mode.startswith('Privacy') else PROBLEM)}**",unsafe_allow_html=True)
+                chosen=path[n]
+                if st.session_state.searched:
+                    st.write(f"**{SELLER_NAMES[chosen]} (Seller {chosen})** · {rupees(base_price(chosen,m))}")
+                    st.caption("Protects the selected policy; alternative offers can be compared but do not override the benchmark plan.")
+                else:
+                    st.caption("Search this catalogue to ask your buyer agent to compare all four sellers.")
+                st.button("Search coffee" if n==0 else "Find next offer", on_click=queue,
+                          args=("Find coffee under ₹580" if n==0 else "Find next month's coffee",),
+                          width="stretch",type="secondary")
+            if st.session_state.searched:
+                rich(f'<div class="research-head">{hint("Seller offers", "Compare seller agents with the same product and fixed prices. "+PROBLEM)}</div>')
+                offer_cards(m)
+                st.caption("Seller quotes are synthetic, not live retail listings.")
+                with st.container(border=True):
+                    rich(f'<div class="research-head">{hint("Your cart & checkout", "The consumer retains explicit checkout control. The buyer agent will not settle an order above the lower of the private valuation and authorised cap.")}</div>')
+                    quote=base_price(chosen,m)
+                    permitted=quote<=min(valuation,CAP)
+                    if st.session_state.cart_month != m:
+                        st.write(f"{PRODUCT} · 1 × {rupees(quote)} · {SELLER_NAMES[chosen]}")
+                        st.button("Add recommended offer" if permitted else "Review blocked offer", type="primary",
+                                  on_click=queue,args=("Add recommended offer" if permitted else "Review blocked offer",),width="stretch")
+                    else:
+                        rich(f'<div class="cart-box"><strong>1 × {PRODUCT}</strong><br>{escape(SELLER_NAMES[chosen])} (Seller {chosen})<br>Order total: <strong>{rupees(quote)}</strong></div>')
+                        if permitted:
+                            st.success("Payment check passed. No real payment details are required.")
+                        else:
+                            st.warning("Payment check failed. The quote exceeds your effective limit. No purchase can be made.")
+                        ca,cb=st.columns([2,1])
+                        ca.button("Confirm checkout" if permitted else "Skip this month", type="primary",
+                                  on_click=queue,args=("Confirm checkout" if permitted else "Skip this month",),width="stretch")
+                        cb.button("Remove from cart",on_click=queue,args=("Cancel order",),width="stretch")
+        st.caption("This marketplace models the same coffee packet for each of three months; manual seller overrides would change the evaluated policy.")
+    with conversation:
+        rich(f'<div class="research-head">{hint("Your buyer agent","The consumer's private willingness to pay stays with the buyer agent. It is not sent to seller agents.")}</div>')
+        st.caption("Chat with the scripted shopping agent, compare sellers and confirm simulated orders.")
+        with st.container(height=390,border=True):
+            if not st.session_state.messages:
+                with st.chat_message("assistant",avatar="☕"):
+                    st.write("Hi! I can find your monthly coffee, compare seller quotes and help you check out. Try “Find coffee under ₹580”.")
+            for msg in st.session_state.messages:
+                with st.chat_message(msg["role"],avatar="☕" if msg["role"]=="assistant" else None):
+                    st.markdown(msg["content"])
+                    if msg.get("kind")=="offers":
+                        st.caption(f"Month {msg['month']} · Offers from " + ", ".join(f"Seller {s}: {rupees(base_price(s,msg['month']))}" for s in SELLERS))
+                    elif msg.get("kind")=="receipt":
+                        r=journey["trace"][msg["month"]-1]
+                        st.caption(f"SIM-{msg['month']:02d} · {r['Action']} · Paid {rupees(r['Payment'])}")
+                    elif msg.get("kind")=="history":
+                        st.dataframe(ledger(msg["through"]),hide_index=True,width="stretch")
+                    elif msg.get("kind")=="comparison":
+                        st.dataframe(comparison_df(),hide_index=True,width="stretch")
+                        st.caption("Policy expectations conditional on ₹600 valuation.")
+        if prompt := st.chat_input("Ask the shopping assistant…",key="shopping_chat"):
+            handle(prompt)
+            st.rerun()
+        st.button("Compare ordinary vs privacy-aware agents",on_click=queue,args=("Compare agents",),width="stretch")
+        st.caption("Scripted conversation; no internet retail search or external AI API.")
+    with orders:
+        st.markdown("#### Your order history")
+        a,b=st.columns(2)
+        a.metric("Orders purchased",f"{bought}/3" if valuation==600 else f"{bought} (0 eligible)")
+        b.metric("Total paid",rupees(paid))
+        if rows:
+            for r in rows:
+                with st.container(border=True):
+                    a,b=st.columns([3,1])
+                    a.markdown(f"**Month {r['Month']} · {PRODUCT}**")
+                    a.caption(f"Seller {r['Seller']} · {SELLER_NAMES[r['Seller']]} · {r['Action']}")
+                    b.markdown(f"**{rupees(r['Payment'])}**")
+                    if r["Payment"]:
+                        a.caption(f"Receipt SIM-{r['Month']:02d} · Simulated purchase")
+            csv=ledger(n).to_csv(index=False).encode("utf-8")
+            st.download_button("Export simulated order history",csv,"simulated_orders.csv","text/csv",width="stretch")
+        else:
+            st.info("No processed orders yet. Use Marketplace to search and check out.")
 
 with research:
-    st.markdown('<div class="research-head">Research monitor</div>',unsafe_allow_html=True)
-    st.caption("Supervisor view · Exact finite benchmark + illustrative stress case")
+    rich('<div class="research-head">Research monitor</div>')
+    st.caption("Guide's view · Hover over the info icons")
+    rich(f'<span class="research-label">{hint("Research problem",PROBLEM)}</span>'
+         f'<span class="research-label">{hint("Proposed solution",SOLUTION)}</span>')
+    rich(f'<div class="actor-row"><span class="actor">{hint("Buyer","The consumer gives private preferences and approves checkout.")}</span><span class="actor-arrow">→</span>'
+         f'<span class="actor">{hint("Buyer agent",SOLUTION)}</span><span class="actor-arrow">↔</span>'
+         f'<span class="actor">{hint("4 seller agents",PROBLEM)}</span></div>')
     col1,col2=st.columns(2)
     col1.metric("Worst coalition leakage (TV)",pct(active["worst_tv"]),
-                delta=f"{(active['worst_tv']-normal['worst_tv'])*100:+.1f} pp vs ordinary",delta_color="inverse")
+                delta=f"{(active['worst_tv']-normal['worst_tv'])*100:+.1f} pp vs ordinary",delta_color="inverse",
+                help="Worst-case exact total variation between receipt distributions for the ₹500 and ₹600 buyer, across six seller pairs.")
     col2.metric("Expected high-type surplus",rupees(active["min_surplus"]),
-                delta=f"{active['min_surplus']-normal['min_surplus']:+.0f} vs ordinary")
+                delta=f"{active['min_surplus']-normal['min_surplus']:+.0f} vs ordinary", help="Expected buyer value minus payment across completed orders, conditional on ₹600 valuation.")
     st.caption(f"Privacy target {delta_pc}% · {'Meets target' if active['worst_tv'] <= delta+1e-7 else 'Exceeds target'} · "
                f"Eligible completion {pct(active['min_completion'])} (conditional on ₹600)")
     overview,e1,e2,e3,e4=st.tabs(["Live","E1","E2","E3","E4"])
     with overview:
-        st.markdown("**Research problem**")
-        st.write("Even without direct disclosure of a buyer's valuation, cooperating seller agents may infer it from linked purchase receipts.")
-        st.markdown("**Proposed solution**")
-        st.write("Optimise a randomised, coordinated purchasing plan over three orders to minimise expected payment while bounding the worst seller-pair leakage.")
-        st.markdown(f"**Seller coalition {pair_name}: what it can see**")
+        with st.expander("Research problem and proposed solution"):
+            st.markdown("**Research problem**")
+            st.write(PROBLEM)
+            st.markdown("**Proposed solution**")
+            st.write(SOLUTION)
+        rich(f'<div class="research-head">{hint("Agent activity", "Illustrative message routing, based on the shopper’s actions. Only purchase receipts contribute to the formal leakage model, not quote requests or internal messages.")}</div>')
+        if st.session_state.events:
+            last=st.session_state.events[-1]
+            st.write(f"**{last['From']} → {last['To']}**")
+            st.caption(f"Month {last['Month']} · {last['Message']}")
+            with st.expander("View buyer and seller messages"):
+                st.dataframe(pd.DataFrame(st.session_state.events),hide_index=True,width="stretch")
+        else:
+            st.caption("Search the marketplace to start the buyer-to-seller exchange.")
+        rich(f'<div class="research-head">{hint(f"Seller coalition {pair_name}: visible receipts", PROBLEM)}</div>')
         observed=[r for r in rows if r["Coalition receipt"]=="Yes"]
         if observed:
             st.dataframe(pd.DataFrame(observed)[["Month","Seller","Payment"]],hide_index=True,width="stretch")
         else:
-            st.info("No visible purchase receipts so far in this session.")
+            st.info("No purchase receipts visible to the inspected pair so far.")
         st.caption("This is the current sampled journey, not the policy-level worst-case privacy guarantee.")
         with st.expander("Buyer authority and sampled plan"):
             st.write(f"Private valuation: {rupees(valuation)}; authorised cap: {rupees(CAP)}; three monthly orders.")
             st.write(f"Agent plan: {' → '.join('Seller '+s for s in path)}")
             st.write("The research observer can view both the buyer's confidential preferences and the seller-pair receipt projection. Sellers only observe their own coalition receipts in this model.")
-        st.markdown("**Compare policies**")
+        rich(f'<div class="research-head">{hint("Compare purchasing policies", "The comparison is computed over entire policy distributions; the live shopping session is just a sample.")}</div>')
         st.dataframe(comparison_df(),hide_index=True,width="stretch")
     with e1:
         st.markdown("**E1 — Receipt-based privacy leakage**")
