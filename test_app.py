@@ -1,79 +1,79 @@
-"""Streamlit interaction tests for the simulated marketplace."""
 import unittest
 from streamlit.testing.v1 import AppTest
 
-class TestApp(unittest.TestCase):
+class ShoppingUI(unittest.TestCase):
     def start(self):
-        at=AppTest.from_file("app.py",default_timeout=40).run()
+        at = AppTest.from_file("app.py",default_timeout=40).run()
         self.assertFalse(at.exception)
         return at
 
     def button(self,at,label):
-        return next(b for b in at.button if b.label==label)
+        return next(b for b in at.button if b.label == label)
 
-    def metric(self,at,label,value):
-        self.assertTrue(any(x.label==label and x.value==value for x in at.metric))
-
-    def test_marketplace_checkout(self):
+    def test_click_purchase_flow(self):
         at=self.start()
-        at.text_input[0].set_value("Classic coffee under ₹580")
-        self.button(at,"Search").click().run()
+        self.button(at,"Find coffee within ₹580").click().run()
         self.assertFalse(at.exception)
-        self.assertTrue(any("Roast House" in x.value for x in at.markdown))
-        self.assertTrue(any("found four sellers" in x.value for x in at.markdown))
-        for m in range(3):
-            self.button(at,"Add recommended offer").click().run()
+        self.assertEqual(len([b for b in at.button if b.label=="Add to cart"]),4)
+        self.button(at,"Add to cart").click().run()
+        self.assertFalse(at.exception)
+        self.assertFalse(at.session_state.shopping_session.orders)
+        self.button(at,"Confirm order").click().run()
+        self.assertFalse(at.exception)
+        self.assertEqual(len(at.session_state.shopping_session.orders),1)
+        self.assertIsNone(at.session_state.shopping_session.cart)
+        self.assertTrue(any("BB-0001" in x.value for x in at.caption))
+
+    def test_budget_and_chat_flow(self):
+        at=self.start()
+        at.chat_input[0].set_value("Find coffee below ₹500").run()
+        self.assertFalse(at.exception)
+        self.assertTrue(all(b.disabled for b in at.button if b.label=="Add to cart"))
+        at.chat_input[0].set_value("Find coffee within ₹580").run()
+        self.assertFalse(at.exception)
+        self.assertTrue(any(not b.disabled for b in at.button if b.label=="Add to cart"))
+        at.chat_input[0].set_value("Add the cheapest offer").run()
+        self.assertFalse(at.exception)
+        self.button(at,"Remove").click().run()
+        self.assertFalse(at.exception)
+        self.assertIsNone(at.session_state.shopping_session.cart)
+        self.assertFalse(at.session_state.shopping_session.orders)
+
+    def test_optional_research_and_separate_journeys(self):
+        at=self.start()
+        self.assertFalse(any("Research problem" in m.value for m in at.markdown))
+        self.button(at,"Find coffee within ₹580").click().run()
+        self.button(at,"Add to cart").click().run()
+        self.button(at,"Confirm order").click().run()
+        self.assertEqual(len(at.session_state.shopping_session.orders),1)
+        at.toggle[0].set_value(True).run()
+        self.assertFalse(at.exception)
+        self.assertTrue(any("Research problem" in m.value for m in at.markdown))
+        self.assertTrue(any("Proposed solution" in m.value for m in at.markdown))
+        self.assertTrue(any("₹1,665" in m.value for m in at.markdown))
+        at.radio[0].set_value("Ordinary agent").run()
+        self.assertFalse(at.exception)
+        self.button(at,"Find coffee within ₹580").click().run()
+        self.assertEqual(len([b for b in at.button if b.label=="Add to cart"]),1)
+        self.button(at,"Add to cart").click().run()
+        self.button(at,"Confirm order").click().run()
+        self.assertEqual(at.session_state.guided_ordinary.orders[0]["seller_code"],"A")
+        at.radio[0].set_value("Proposed agent").run()
+        self.assertFalse(at.exception)
+        self.button(at,"Find coffee within ₹580").click().run()
+        for month in range(3):
+            self.assertEqual(len([b for b in at.button if b.label=="Add to cart"]),1)
+            self.button(at,"Add to cart").click().run()
+            self.button(at,"Confirm order").click().run()
             self.assertFalse(at.exception)
-            self.metric(at,"Cart","1 item")
-            self.button(at,"Confirm checkout").click().run()
-            self.assertFalse(at.exception)
-            self.metric(at,"Monthly orders processed",f"{m+1}/3")
-            self.metric(at,"Cart","Empty")
-            if m<2:
-                self.button(at,"Find next offer").click().run()
-                self.assertFalse(at.exception)
-        self.metric(at,"Orders purchased","3/3")
-        self.assertTrue(any("SIM-03" in x.value for x in at.caption))
-
-    def test_cancel_and_no_implicit_checkout(self):
-        at=self.start()
-        at.chat_input[0].set_value("Confirm checkout").run()
-        self.metric(at,"Monthly orders processed","0/3")
-        self.button(at,"Search coffee").click().run()
-        self.button(at,"Add recommended offer").click().run()
-        self.button(at,"Remove from cart").click().run()
-        self.metric(at,"Cart","Empty")
-        self.metric(at,"Total paid","₹0")
+            if month<2:self.button(at,"Find next month's offer").click().run()
+        self.assertEqual(len(at.session_state.guided_proposed.orders),3)
+        self.assertEqual(len(at.session_state.guided_ordinary.orders),1)
+        self.assertEqual(len(at.session_state.shopping_session.orders),1)
+        at.toggle[0].set_value(False).run()
         self.assertFalse(at.exception)
-
-    def test_search_scope_and_budget(self):
-        at=self.start()
-        at.text_input[0].set_value("Laptop")
-        self.button(at,"Search").click().run()
-        self.assertTrue(any("No results found" in x.value for x in at.info))
-        at.text_input[0].set_value("Coffee under ₹400")
-        self.button(at,"Search").click().run()
-        self.assertTrue(any("requested limit is lower" in x.value for x in at.markdown))
-        self.metric(at,"Cart","Empty")
-        self.assertFalse(at.exception)
-
-    def test_research_and_settings(self):
-        at=self.start()
-        self.metric(at,"Optimal expected surplus","₹135")
-        at.sidebar.slider[0].set_value(70).run()
-        self.metric(at,"Optimal expected surplus","₹157.50")
-        at.slider[-1].set_value(60).run()
-        self.assertFalse(at.exception)
-        at.radio[0].set_value("Ordinary (lowest price)").run()
-        self.metric(at,"Worst coalition leakage (TV)","100.0%")
-        at.sidebar.radio[0].set_value(500).run()
-        self.button(at,"Search coffee").click().run()
-        self.button(at,"Review blocked offer").click().run()
-        self.button(at,"Skip this month").click().run()
-        self.assertFalse(at.exception)
-        self.metric(at,"Total paid","₹0")
-        self.metric(at,"Orders purchased","0 (0 eligible)")
-        self.metric(at,"Monthly orders processed","1/3")
+        self.assertFalse(any("Research problem" in m.value for m in at.markdown))
+        self.assertEqual(len(at.session_state.shopping_session.orders),1)
 
 if __name__ == "__main__":
     unittest.main()
