@@ -133,7 +133,7 @@ def receipt_card(r):
 with st.sidebar:
     st.markdown("<div class='brand'>☕ Bean &amp; Bloom</div>", unsafe_allow_html=True)
     st.markdown("<div class='brand-caption'>Shopping assistant</div>", unsafe_allow_html=True)
-    show_insights = st.toggle("Show Research Insights", value=False, key="show_research",
+    show_insights = st.toggle("Show Research Insights", value=True, key="show_research",
                               help="Reveal the research problem, proposed solution and policy comparison. Turn it off for regular shopping.")
     mode = "My shopping"
     if show_insights:

@@ -1,6 +1,6 @@
 # Bean & Bloom — B2C Shopping Assistant
 
-A consumer-facing conversational shopping simulation. Normal shopping is the default: compare one coffee SKU from four fictional sellers, choose an offer, review the cart and confirm a simulated order. Research insights are completely optional.
+A consumer-facing conversational shopping simulation. The default view combines normal shopping with Research Insights enabled: compare one coffee SKU from four fictional sellers, choose an offer, review the cart and confirm a simulated order. Turn off the sidebar toggle for the consumer-only view.
 
 ## Run
 
@@ -26,7 +26,7 @@ One 250 g packet per order. The regular shopping session allows any eligible sel
 
 ## Optional supervisor demonstration
 
-1. Enable **Show Research Insights** in the sidebar. Keep **My shopping** selected to see explanations alongside the existing shopping conversation.
+1. **Show Research Insights** is enabled on startup. Keep **My shopping** selected to see explanations alongside the existing shopping conversation.
 2. Select **Ordinary agent** to start a separate controlled three-month example. Search and confirm the recommended lowest-price offer in each month.
 3. Inspect the cooperating seller pair in the side panel (default Roast House + Brew Bazaar) and the receipt projection. Without assuming private valuation explicitly, payment reveals only a lower bound. In the controlled model with valuations ₹500/₹600, a payment above ₹500 rules out the low type.
 4. Switch to **Proposed agent**, which has its own cart and order history. Follow its three recommended offers. The agent privately follows a reproducible sample from the LP-optimised distribution, and manual overrides are disabled for this controlled example.
