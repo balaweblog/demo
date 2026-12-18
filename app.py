@@ -255,9 +255,6 @@ def render_insights():
         elif shop.orders:
             st.caption("Your actual receipts are shown here; the demo does not know your real private valuation.")
         st.caption("Receipts only; actual seller cooperation and later repricing are not performed.")
-    with st.expander("How to present this to your guide"):
-        st.write("1. Select Ordinary agent and complete three monthly orders. 2. Observe receipts for Roast House + Brew Bazaar. 3. Switch to Proposed agent and repeat. 4. Compare the sampled receipts with the policy-level privacy and cost results.")
-        st.caption("The proposed route is sampled from the LP-optimised policy with a fixed seed for reproducibility. A single route does not prove a privacy guarantee. Adaptive pricing and the full research verification remain outside this small illustration.")
 
 
 if show_insights:

@@ -42,6 +42,7 @@ class ShoppingUI(unittest.TestCase):
     def test_optional_research_and_separate_journeys(self):
         at=self.start()
         self.assertTrue(at.toggle[0].value)
+        self.assertFalse(any(e.label=="How to present this to your guide" for e in at.expander))
         self.assertEqual(at.radio[0].value,"My shopping")
         self.assertTrue(any("Research problem" in m.value for m in at.markdown))
         at.toggle[0].set_value(False).run()
